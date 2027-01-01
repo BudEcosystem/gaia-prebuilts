@@ -1,0 +1,169 @@
+# llama.cpp b13543 for the AMD GPU targets upstream's HIP release list leaves out (see llama-rocm/README.md).
+#
+#   plan        compiles one file for every target, prints the estimate, and decides: one archive or two
+#   build       builds what the plan decided
+#   build-two   only where the one archive's library was too large to link: the same targets in two. Any other failure of
+#               `build` ends the run
+#   publish     only on a tag: the archives and SHA256SUMS as the tag's release. It takes the artifacts named release-<part>
+#               and refuses any archive that is not one of the successful job's parts
+#
+# An archive that differs from the first one's shape fails its job. It is kept a day as looked-at-<part>, which no job reads.
+#
+# A push to the branch llama-rocm runs the first three and publishes nothing. Only `publish` may write.
+name: llama.cpp for AMD GPUs
+
+on:
+  push:
+    branches: [llama-rocm]
+    tags: ["llama-b13543-rocm-rest-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      parts: ${{ steps.plan.outputs.parts }}
+      halves: ${{ steps.plan.outputs.halves }}
+    steps:
+      - &checkout
+        name: This repository's scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - &machine
+        name: The runner
+        # Ubuntu 24.04 may refuse an ordinary user a private namespace, which the build needs to have no network. It is
+        # allowed here, on a machine that is thrown away after the job.
+        run: |
+          nproc; free -g; df -h
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends build-essential cmake git curl binutils libssl-dev python3-venv
+          k=kernel.apparmor_restrict_unprivileged_userns
+          echo /usr/bin >> "$GITHUB_PATH" # Ubuntu's own cmake, compiler and python, before any other the image carries
+          if sysctl -n "$k" 2> /dev/null; then sudo sysctl -w "$k=0"; fi
+      - name: One file for every target, and the decision
+        id: plan
+        run: |
+          llama-rocm/build.sh plan work
+          grep -E '^(plan|parts|halves)=' work/out/plan.txt >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      cause: ${{ steps.cause.outputs.cause }} # read only where the plan is one archive, so one job writes it
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - *checkout
+      - *machine
+      - &build
+        name: Build ${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
+          TARGETS: ${{ matrix.targets }}
+        run: JOBS=$(nproc) llama-rocm/build.sh build work "$PART" "$TARGETS"
+      - name: Why it failed
+        id: cause
+        if: ${{ failure() && hashFiles('work/cause.txt') != '' }}
+        run: tee -a "$GITHUB_OUTPUT" < work/cause.txt
+      - &keep
+        name: Keep the archive for the release
+        if: ${{ success() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-${{ matrix.part }}
+          path: work/out/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - &look
+        name: Keep an archive that differs, to look at
+        if: ${{ failure() && hashFiles('work/look/*.tar.gz') != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: looked-at-${{ matrix.part }}
+          path: work/look/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  build-two:
+    needs: [plan, build]
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.plan == 'one' && needs.build.result == 'failure'
+      && needs.build.outputs.cause == 'too-large' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.halves) }}
+    steps:
+      - *checkout
+      - *machine
+      - *build
+      - *keep
+      - *look
+
+  publish:
+    needs: [plan, build, build-two]
+    if: >-
+      ${{ !cancelled() && github.ref_type == 'tag'
+      && (needs.build.result == 'success' || needs.build-two.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Gather the archives
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Only the archives of the job that succeeded
+        env:
+          PARTS: ${{ needs.build.result == 'success' && needs.plan.outputs.parts || needs.plan.outputs.halves }}
+        run: |
+          set -euo pipefail
+          python3 -I - << 'EOF'
+          import json, os, re, sys
+          parts = sorted(p["part"] for p in json.loads(os.environ["PARTS"]))
+          files = sorted(os.listdir("dist"))
+          found = [re.fullmatch(r"llama-b[0-9]+-bin-ubuntu-rocm-[0-9.]+-(rest(?:-[a-z0-9]+)?)-x64\.tar\.gz", f) for f in files]
+          if not all(found) or sorted(m[1] for m in found) != parts:
+              sys.exit(f"REFUSED: nothing is published. The archives of {parts} were expected, one each, and these are here: {files}")
+          print("the archives of", parts, "and no other:", files)
+          EOF
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum llama-*.tar.gz | tee SHA256SUMS
+          {
+            echo "llama.cpp b13543 for AMD GPUs on x86-64 Linux, built by this repository's workflow at commit $GITHUB_SHA. It needs ROCm 10. It has not been run on a GPU."
+            echo
+            echo "| Archive | Size (bytes) | sha256 |"
+            echo "|---|---|---|"
+            for a in llama-*.tar.gz; do echo "| $a | $(stat -c %s "$a") | $(sha256sum "$a" | cut -d' ' -f1) |"; done
+          } > ../notes.md
+          cat ../notes.md
+          gh release create "$GITHUB_REF_NAME" llama-*.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file ../notes.md
