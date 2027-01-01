@@ -1,5 +1,5 @@
-65b5982249612a310135f5e061b9f28909e8ad718a1ddb3f1abba92298b7216b  https://stable.repo.amd.com/rocm/whl-next/rocm/rocm-10.0.0.tar.gz
-3bf4a72d11aa2a4ee1e90572c73630f937d38c1b7af4dda45b483b54655138a7  https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-core/rocm_sdk_core-10.0.0-py3-none-linux_x86_64.whl
-867f06bfe06fc26cfbcd5c30cc9ba88d8b4de86345c3295a3885bfd963346086  https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-devel/rocm_sdk_devel-10.0.0-py3-none-linux_x86_64.whl
-bbe83a550cb8ceeb306abf6d57df6617857a1b19384549526db2ec81a4374e57  https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-libraries/rocm_sdk_libraries-10.0.0-py3-none-linux_x86_64.whl
-fdd925d5c5d9f62e4b74b30d6dd7828ce236fd6ed998a08d81de62ce5a6310d6  https://stable.repo.amd.com/rocm/whl-next/setuptools/setuptools-81.0.0-py3-none-any.whl
+65b5982249612a310135f5e061b9f28909e8ad718a1ddb3f1abba92298b7216b  https://stable.repo.amd.com/rocm/core/whl-next/rocm/rocm-10.0.0.tar.gz
+3bf4a72d11aa2a4ee1e90572c73630f937d38c1b7af4dda45b483b54655138a7  https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-core/rocm_sdk_core-10.0.0-py3-none-linux_x86_64.whl
+867f06bfe06fc26cfbcd5c30cc9ba88d8b4de86345c3295a3885bfd963346086  https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-devel/rocm_sdk_devel-10.0.0-py3-none-linux_x86_64.whl
+bbe83a550cb8ceeb306abf6d57df6617857a1b19384549526db2ec81a4374e57  https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-libraries/rocm_sdk_libraries-10.0.0-py3-none-linux_x86_64.whl
+fdd925d5c5d9f62e4b74b30d6dd7828ce236fd6ed998a08d81de62ce5a6310d6  https://stable.repo.amd.com/rocm/core/whl-next/setuptools/setuptools-81.0.0-py3-none-any.whl
